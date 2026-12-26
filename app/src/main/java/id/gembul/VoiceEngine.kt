@@ -18,7 +18,7 @@ class VoiceEngine(context: Context, private val onFinished: () -> Unit) : TextTo
                 tts?.setLanguage(Locale.getDefault())
             }
             tts?.setPitch(1.03f)
-            tts?.setSpeechRate(1.05f)
+            tts?.setSpeechRate(1.06f)
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {}
                 override fun onDone(utteranceId: String?) { onFinished() }
@@ -42,6 +42,10 @@ class VoiceEngine(context: Context, private val onFinished: () -> Unit) : TextTo
         }
         val params = Bundle()
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, "gembul_utt")
+    }
+
+    fun stop() {
+        tts?.stop()
     }
 
     fun shutdown() {

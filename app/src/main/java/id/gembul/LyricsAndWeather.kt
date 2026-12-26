@@ -130,7 +130,7 @@ object LyricsFetcher {
 
     private fun httpGet(urlStr: String): String? {
         val con = URL(urlStr).openConnection() as HttpURLConnection
-        con.setRequestProperty("User-Agent", "GembulCarPlay/4.0 (Android)")
+        con.setRequestProperty("User-Agent", "GembulCarPlay/5.0 (Android)")
         con.connectTimeout = 6000
         con.readTimeout = 6000
         return if (con.responseCode == 200) {

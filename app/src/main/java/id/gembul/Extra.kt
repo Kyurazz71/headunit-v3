@@ -1,10 +1,13 @@
 package id.gembul
 
+import android.app.ActivityOptions
 import android.app.Notification
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Rect
 import android.media.AudioManager
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
@@ -114,4 +117,28 @@ fun Context.mediaKey(code: Int) {
     val am = getSystemService(AudioManager::class.java)
     am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
     am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+}
+
+fun Context.launchSplitOrFull(intent: Intent, splitEnabled: Boolean, fullScreenMetrics: Rect) {
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (!splitEnabled) {
+        startActivity(intent)
+        return
+    }
+    try {
+        // FLAG_ACTIVITY_LAUNCH_ADJACENT membuka aplikasi di sisi sebelahnya pada layar landscape
+        intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        val opts = ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            val halfW = fullScreenMetrics.width() / 2
+            val rightHalf = Rect(halfW, 0, fullScreenMetrics.width(), fullScreenMetrics.height())
+            opts.setLaunchBounds(rightHalf)
+        }
+        startActivity(intent, opts.toBundle())
+    } catch (_: Exception) {
+        val fallback = Intent(intent).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        startActivity(fallback)
+    }
 }

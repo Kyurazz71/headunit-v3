@@ -23,6 +23,7 @@
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
         android:label="Gembul CarPlay"
+        android:resizeableActivity="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.Gembul">
 
@@ -30,6 +31,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:screenOrientation="sensorLandscape"
             android:stateNotNeeded="true">
             <intent-filter>
