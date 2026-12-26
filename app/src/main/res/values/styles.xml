@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="acc_desc">Membantu tombol Full Screen 1-klik keluar dari mode split screen di Gembul CarPlay.</string>
     <style name="Theme.Gembul" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowBackground">#050A14</item>

@@ -166,7 +166,6 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // VoiceEngine tidak lagi memicu always-on listening setelah selesai bicara
         voiceEngine = VoiceEngine(this) {
             isSpeaking = false
             if (!isListening) {
@@ -189,6 +188,7 @@ class MainActivity : ComponentActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 },
+                onExitSplitToFull = { exitSplitToFullScreen() },
                 timeText = timeText,
                 dateText = dateText,
                 weatherText = weatherText,
@@ -268,6 +268,33 @@ class MainActivity : ComponentActivity() {
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
         isInSplitMode = isInMultiWindowMode
+    }
+
+    private fun exitSplitToFullScreen() {
+        val toggled = SplitHelperService.exitSplitScreen()
+        if (toggled) {
+            main.postDelayed({
+                val self = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                runCatching { startActivity(self) }
+            }, 150)
+        } else {
+            // Jika izin Aksesibilitas belum diaktifkan, munculkan panduan 1-tap + fallback relaunch
+            AlertDialog.Builder(this)
+                .setTitle("Aktifkan Full Screen 1-Klik")
+                .setMessage("Aktifkan layanan aksesibilitas 'Gembul CarPlay' sekali saja agar tombol perbesar layar langsung menutup split screen otomatis.")
+                .setPositiveButton("Buka Pengaturan") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                }
+                .setNegativeButton("Buka Layar Utama") { _, _ ->
+                    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                    }
+                    runCatching { startActivity(home) }
+                }
+                .show()
+        }
     }
 
     private fun loadSettings() {
@@ -372,13 +399,6 @@ class MainActivity : ComponentActivity() {
             .show()
     }
 
-    /**
-     * Push-to-Talk:
-     * 1. Kalau sedang mendengarkan, batalkan & lanjutkan musik jika sebelumnya diputar.
-     * 2. Jika musik sedang berputar, langsung PAUSE semua media.
-     * 3. Hentikan TTS Gembul agar tidak masuk ke mic.
-     * 4. Mulai dengarkan perintah suara user satu kali.
-     */
     private fun triggerPushToTalk() {
         if (checkSelfPermission(RECORD_AUDIO) != 0) {
             requestPermissions(arrayOf(RECORD_AUDIO), 1)
@@ -396,11 +416,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        // Hentikan TTS jika sedang bicara
         voiceEngine.stop()
         isSpeaking = false
 
-        // Pause semua lagu / media jika sedang berputar
         wasPlayingBeforeMic = isPlaying
         if (isPlaying) {
             mediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
@@ -410,7 +428,6 @@ class MainActivity : ComponentActivity() {
         statusText = "Mendengarkan perintahmu..."
         isListening = true
 
-        // Beri jeda 220ms agar audio media benar-benar senyap sebelum mic merekam
         main.postDelayed({ startSingleListen() }, 220)
     }
 
@@ -489,6 +506,10 @@ class MainActivity : ComponentActivity() {
         val song = after("putarkan musik ", "putarkan lagu ", "putar musik ", "putar lagu ", "putar ", "setel lagu ", "setel ")
 
         when {
+            "full screen" in c || "layar penuh" in c || "tutup split" in c -> {
+                exitSplitToFullScreen()
+                resumeMediaIfNeeded()
+            }
             "lirik" in c || "karaoke" in c -> {
                 wasPlayingBeforeMic = false
                 leftMode = LeftDisplayMode.LYRICS
@@ -801,8 +822,10 @@ class MainActivity : ComponentActivity() {
 
     private fun showSettingsDialog() {
         fun flag(on: Boolean) = if (on) "[AKTIF]" else "[MATI]"
+        val accStatus = if (SplitHelperService.instance != null) "[AKTIF]" else "[PERLU IZIN]"
         val items = arrayOf(
             "Split Screen Otomatis Saat Buka Aplikasi: ${flag(splitScreenModeEnabled)}",
+            "Izin Tombol Full Screen 1-Klik (Aksesibilitas): $accStatus",
             "Edit Jalan Pintas (SPBU, Masjid, Rest Area, dll)",
             "Tampilkan Bar Quick Pit-Stop: ${flag(showPitStopBar)}",
             "Widget Cuaca & Suhu: ${flag(showWeatherWidget)}",
@@ -823,12 +846,13 @@ class MainActivity : ComponentActivity() {
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> { splitScreenModeEnabled = !splitScreenModeEnabled; prefs.edit().putBoolean("split_mode_on", splitScreenModeEnabled).apply() }
-                    1 -> showPitStopEditorDialog()
-                    2 -> { showPitStopBar = !showPitStopBar; prefs.edit().putBoolean("show_pitstop", showPitStopBar).apply() }
-                    3 -> { showWeatherWidget = !showWeatherWidget; prefs.edit().putBoolean("show_weather", showWeatherWidget).apply() }
-                    4 -> { showLyricsFeature = !showLyricsFeature; prefs.edit().putBoolean("show_lyrics", showLyricsFeature).apply() }
-                    5 -> { speedLimitEnabled = !speedLimitEnabled; prefs.edit().putBoolean("speed_limit_on", speedLimitEnabled).apply() }
-                    6 -> {
+                    1 -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    2 -> showPitStopEditorDialog()
+                    3 -> { showPitStopBar = !showPitStopBar; prefs.edit().putBoolean("show_pitstop", showPitStopBar).apply() }
+                    4 -> { showWeatherWidget = !showWeatherWidget; prefs.edit().putBoolean("show_weather", showWeatherWidget).apply() }
+                    5 -> { showLyricsFeature = !showLyricsFeature; prefs.edit().putBoolean("show_lyrics", showLyricsFeature).apply() }
+                    6 -> { speedLimitEnabled = !speedLimitEnabled; prefs.edit().putBoolean("speed_limit_on", speedLimitEnabled).apply() }
+                    7 -> {
                         val speeds = arrayOf("60 km/jam", "80 km/jam", "100 km/jam", "120 km/jam")
                         val vals = intArrayOf(60, 80, 100, 120)
                         AlertDialog.Builder(this)
@@ -838,14 +862,14 @@ class MainActivity : ComponentActivity() {
                                 prefs.edit().putInt("speed_limit_val", speedLimitKmh).apply()
                             }.show()
                     }
-                    7 -> { autoBrightnessEnabled = !autoBrightnessEnabled; prefs.edit().putBoolean("auto_bright", autoBrightnessEnabled).apply() }
-                    8 -> { fatigueReminderEnabled = !fatigueReminderEnabled; prefs.edit().putBoolean("fatigue_on", fatigueReminderEnabled).apply() }
-                    9 -> { voiceAlertEnabled = !voiceAlertEnabled; prefs.edit().putBoolean("voice_alert", voiceAlertEnabled).apply() }
-                    10 -> { autoLaunchEnabled = !autoLaunchEnabled; prefs.edit().putBoolean("auto_launch", autoLaunchEnabled).apply() }
-                    11 -> pick("maps")
-                    12 -> pick("youtube")
-                    13 -> pick("spotify")
-                    14 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    8 -> { autoBrightnessEnabled = !autoBrightnessEnabled; prefs.edit().putBoolean("auto_bright", autoBrightnessEnabled).apply() }
+                    9 -> { fatigueReminderEnabled = !fatigueReminderEnabled; prefs.edit().putBoolean("fatigue_on", fatigueReminderEnabled).apply() }
+                    10 -> { voiceAlertEnabled = !voiceAlertEnabled; prefs.edit().putBoolean("voice_alert", voiceAlertEnabled).apply() }
+                    11 -> { autoLaunchEnabled = !autoLaunchEnabled; prefs.edit().putBoolean("auto_launch", autoLaunchEnabled).apply() }
+                    12 -> pick("maps")
+                    13 -> pick("youtube")
+                    14 -> pick("spotify")
+                    15 -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
             }.show()
     }
@@ -872,6 +896,7 @@ fun CarPlayDashboard(
     isSplitScreenActive: Boolean,
     splitModeEnabled: Boolean,
     onToggleSplitModeSetting: () -> Unit,
+    onExitSplitToFull: () -> Unit,
     timeText: String,
     dateText: String,
     weatherText: String,
@@ -932,7 +957,6 @@ fun CarPlayDashboard(
             )
             .padding(if (isSplitScreenActive) 8.dp else 12.dp)
     ) {
-        // Otomatis deteksi jika jendela menyempit (Split Screen aktif)
         val compactSplit = isSplitScreenActive || maxWidth < 680.dp
 
         if (albumArt != null) {
@@ -948,7 +972,6 @@ fun CarPlayDashboard(
         }
 
         if (compactSplit) {
-            // LAYOUT ADAPTIF SAAT SPLIT SCREEN: Rapi, proporsional, tidak saling menumpuk/menyempit
             CompactSplitLayout(
                 timeText = timeText,
                 weatherText = weatherText,
@@ -975,17 +998,18 @@ fun CarPlayDashboard(
                 onResetTrip = onResetTrip,
                 isListening = isListening,
                 isSpeaking = isSpeaking,
-                splitModeEnabled = splitModeEnabled,
-                onToggleSplitModeSetting = onToggleSplitModeSetting,
+                shortcuts = shortcuts,
+                onExitSplitToFull = onExitSplitToFull,
                 onMicButtonClick = onMicButtonClick,
                 onOpenSlot = onOpenSlot,
+                onLaunchPkg = onLaunchPkg,
+                onOpenAllApps = onOpenAllApps,
                 onOpenSettings = onOpenSettings,
                 onMediaPrev = onMediaPrev,
                 onMediaPlayPause = onMediaPlayPause,
                 onMediaNext = onMediaNext
             )
         } else {
-            // LAYOUT FULL SCREEN LANDSCAPE
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -1119,10 +1143,12 @@ fun CompactSplitLayout(
     onResetTrip: () -> Unit,
     isListening: Boolean,
     isSpeaking: Boolean,
-    splitModeEnabled: Boolean,
-    onToggleSplitModeSetting: () -> Unit,
+    shortcuts: List<AppShortcut>,
+    onExitSplitToFull: () -> Unit,
     onMicButtonClick: () -> Unit,
     onOpenSlot: (String) -> Unit,
+    onLaunchPkg: (String) -> Unit,
+    onOpenAllApps: () -> Unit,
     onOpenSettings: () -> Unit,
     onMediaPrev: () -> Unit,
     onMediaPlayPause: () -> Unit,
@@ -1132,11 +1158,11 @@ fun CompactSplitLayout(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Header Ringkas Split Screen: Jam, Kecepatan, Tombol Split Toggle, & Mic
+        // Header Ringkas & Bersih: Jam, Speed, Tombol Full Screen (Keluar Split), Mic, Settings
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(50.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -1149,11 +1175,11 @@ fun CompactSplitLayout(
                     Text(
                         text = timeText,
                         color = Color.White,
-                        fontSize = 20.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold
                     )
                     if (showWeather) {
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = weatherText,
                             color = Color(0xFF94A3B8),
@@ -1164,18 +1190,17 @@ fun CompactSplitLayout(
                     }
                 }
 
-                // Kecepatan GPS ringkas
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (overLimit) Color(0xCC7F1D1D) else Color(0x66060D1A))
                         .border(1.dp, if (overLimit) Color(0xFFEF4444) else Color(0x3338BDF8), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .padding(horizontal = 9.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "$speedKmh km/j",
                         color = if (overLimit) Color(0xFFFCA5A5) else Color(0xFF38BDF8),
-                        fontSize = 13.sp,
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                 }
@@ -1184,26 +1209,35 @@ fun CompactSplitLayout(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Tombol aktif/nonaktif split screen
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (splitModeEnabled) Color(0x3338BDF8) else Color(0x22FFFFFF))
-                            .border(1.dp, if (splitModeEnabled) Color(0xFF38BDF8) else Color(0x33FFFFFF), RoundedCornerShape(10.dp))
-                            .clickable { onToggleSplitModeSetting() }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.Splitscreen,
-                            contentDescription = "Split Toggle",
-                            tint = if (splitModeEnabled) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                            modifier = Modifier.size(16.dp)
-                        )
+                    // Tombol 1-Klik Kembali Full Screen (Tutup Split Screen)
+                    SpringButton(onClick = onExitSplitToFull) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0x2B38BDF8))
+                                .border(1.dp, Color(0xFF38BDF8), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Fullscreen,
+                                contentDescription = "Full Screen",
+                                tint = Color(0xFF38BDF8),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Full",
+                                color = Color(0xFFE0F2FE),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(if (isListening || isSpeaking) Color(0xFF38BDF8) else Color(0x22FFFFFF))
                             .clickable { onMicButtonClick() },
@@ -1213,25 +1247,25 @@ fun CompactSplitLayout(
                             Icons.Rounded.Mic,
                             contentDescription = "Mic",
                             tint = if (isListening || isSpeaking) Color(0xFF060C18) else Color.White,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(17.dp)
                         )
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(32.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(Color(0x1AFFFFFF))
                             .clickable { onOpenSettings() },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color(0xFF94A3B8), modifier = Modifier.size(17.dp))
                     }
                 }
             }
         }
 
-        // Panel Utama Multi-Mode (Navigasi / Lirik / Trip / Kamera)
+        // Panel Utama Multi-Mode (Navigasi / Lirik / Trip / Kamera) tetap lega & bersih
         MultiModeLeftCard(
             modifier = Modifier
                 .weight(1f)
@@ -1258,48 +1292,77 @@ fun CompactSplitLayout(
             onResetTrip = onResetTrip
         )
 
-        // Mini Media Controller + Status Mic di bawah saat Split Screen
+        // Bar Bawah Minimalis: Ganti Aplikasi Sebelah (1-Tap) + Mini Player Ringkas
         GlassCard(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(66.dp)
+                .height(60.dp)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isListening || isSpeaking) statusText else songTitle,
-                        color = if (isListening) Color(0xFF38BDF8) else Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = songArtist,
-                        color = Color(0xFF94A3B8),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                // Ikon Ganti Aplikasi Cepat (Maps, YouTube, Music, Lainnya)
+                LazyRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    items(shortcuts) { item ->
+                        SpringButton(onClick = { onLaunchPkg(item.pkg) }) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color(0x1FFFFFFF))
+                                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (item.icon != null) {
+                                    Image(
+                                        bitmap = item.icon.asImageBitmap(),
+                                        contentDescription = item.label,
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        SpringButton(onClick = onOpenAllApps) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(Color(0x14FFFFFF))
+                                    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(11.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Apps, contentDescription = "Semua Aplikasi", tint = Color(0xFF94A3B8), modifier = Modifier.size(19.dp))
+                            }
+                        }
+                    }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
+                // Kontrol Musik Ringkas (Prev / Play-Pause / Next)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     SpringButton(onClick = onMediaPrev) {
-                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Rounded.SkipPrevious, null, tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                     SpringButton(onClick = onMediaPlayPause) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
+                                .size(36.dp)
                                 .clip(CircleShape)
                                 .background(Color.White),
                             contentAlignment = Alignment.Center
@@ -1308,12 +1371,12 @@ fun CompactSplitLayout(
                                 imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                                 contentDescription = null,
                                 tint = Color(0xFF090F22),
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                     SpringButton(onClick = onMediaNext) {
-                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Rounded.SkipNext, null, tint = Color.White, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -2227,7 +2290,6 @@ fun CarPlaySideDock(
                 DockIconButton(Icons.Rounded.Map, Color(0xFF38BDF8), onOpenMaps)
                 DockIconButton(Icons.Rounded.PlayCircleFilled, Color(0xFFF87171), onOpenYoutube)
                 DockIconButton(Icons.Rounded.MusicNote, Color(0xFF4ADE80), onOpenSpotify)
-                // Sakelar cepat Split Screen (Aktif / Nonaktif)
                 SpringButton(onClick = onToggleSplitModeSetting) {
                     Box(
                         modifier = Modifier

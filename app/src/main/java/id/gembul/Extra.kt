@@ -1,5 +1,6 @@
 package id.gembul
 
+import android.accessibilityservice.AccessibilityService
 import android.app.ActivityOptions
 import android.app.Notification
 import android.content.BroadcastReceiver
@@ -11,6 +12,7 @@ import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
 
 data class NavCue(
     val active: Boolean = false,
@@ -28,6 +30,36 @@ enum class NavDirection {
 object NavStateHolder {
     @Volatile
     var currentNav: NavCue = NavCue()
+}
+
+class SplitHelperService : AccessibilityService() {
+    companion object {
+        @Volatile
+        var instance: SplitHelperService? = null
+
+        fun exitSplitScreen(): Boolean {
+            val svc = instance ?: return false
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                svc.performGlobalAction(GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
+            } else {
+                false
+            }
+        }
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onDestroy() {
+        if (instance === this) instance = null
+        super.onDestroy()
+    }
 }
 
 class Media : NotificationListenerService() {
@@ -126,7 +158,6 @@ fun Context.launchSplitOrFull(intent: Intent, splitEnabled: Boolean, fullScreenM
         return
     }
     try {
-        // FLAG_ACTIVITY_LAUNCH_ADJACENT membuka aplikasi di sisi sebelahnya pada layar landscape
         intent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         val opts = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
